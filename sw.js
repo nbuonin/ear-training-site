@@ -1,0 +1,45 @@
+// Service worker. build_site.py replaces the two placeholders below: a version (a hash of every file, so a
+// new build gets a new cache) and the list of files to keep for offline use. MusicXML is cached as it is used,
+// or all at once by the "Save for offline" button (js/offline.js).
+const VERSION = "6f02650d32fc";
+const SHELL = ["./", "audio/salamander/A0.mp3", "audio/salamander/A1.mp3", "audio/salamander/A2.mp3", "audio/salamander/A3.mp3", "audio/salamander/A4.mp3", "audio/salamander/A5.mp3", "audio/salamander/A6.mp3", "audio/salamander/C1.mp3", "audio/salamander/C2.mp3", "audio/salamander/C3.mp3", "audio/salamander/C4.mp3", "audio/salamander/C5.mp3", "audio/salamander/C6.mp3", "audio/salamander/C7.mp3", "audio/salamander/Ds1.mp3", "audio/salamander/Ds2.mp3", "audio/salamander/Ds3.mp3", "audio/salamander/Ds4.mp3", "audio/salamander/Ds5.mp3", "audio/salamander/Ds6.mp3", "audio/salamander/Fs1.mp3", "audio/salamander/Fs2.mp3", "audio/salamander/Fs3.mp3", "audio/salamander/Fs4.mp3", "audio/salamander/Fs5.mp3", "audio/salamander/Fs6.mp3", "audio/salamander/README.md", "books/index.json", "books/lavignac/book.json", "css/site.css", "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-192.png", "icons/maskable-512.png", "index.html", "js/app.js", "js/engine.js", "js/offline.js", "js/renotate.js", "js/subbars.js", "js/transpose.js", "manifest.webmanifest", "vendor/Tone.js", "vendor/opensheetmusicdisplay.min.js"];
+const CACHE = "dictation-" + VERSION;
+
+self.addEventListener("install", (e) => {
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)));  // no skipWaiting: the page offers the update
+});
+
+self.addEventListener("activate", (e) => {
+  e.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith("dictation-") && k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener("message", async (e) => {
+  const d = e.data || {};
+  if (d.type === "skip-waiting") return self.skipWaiting();
+  if (d.type === "cache-urls") {  // {urls: [...]}: fetch what is missing, reporting progress to the sender
+    const cache = await caches.open(CACHE);
+    let done = 0, failed = 0;
+    for (const u of d.urls) {
+      try { if (!(await cache.match(u))) await cache.add(u); } catch { failed++; }
+      if (++done % 25 === 0 || done === d.urls.length) e.source.postMessage({ type: "progress", done, total: d.urls.length, failed });
+    }
+  }
+});
+
+self.addEventListener("fetch", (e) => {
+  const req = e.request;
+  if (req.method !== "GET" || new URL(req.url).origin !== location.origin) return;
+  e.respondWith(
+    caches.open(CACHE).then(async (cache) => {
+      const hit = await cache.match(req, { ignoreSearch: true });
+      if (hit) return hit;
+      const res = await fetch(req);
+      if (res.ok) cache.put(req, res.clone());
+      return res;
+    })
+  );
+});
