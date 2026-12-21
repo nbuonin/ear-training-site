@@ -1,7 +1,7 @@
 // The site: routes like #/<book>/<node>/<node>… onto any book's contents tree (books/<id>/book.json).
 import { PATTERNS, patternSteps, extractNotes, measureStarts, fixedStarts, buildSchedule, makePiano, play } from "./engine.js";
 import { KEYS, chooseInterval, xmlRange, prepareXml, keyName, prettyTonic, parsePitch, transposePitch, pretty,
-         tonicMidi, midiOf } from "./transpose.js";
+         tonicMidi, midiOf, parseTonic } from "./transpose.js";
 import { denominatorsFor, parseTime, quartersPerBeat, renotateXml } from "./renotate.js";
 import { withSubBars } from "./subbars.js";
 
@@ -73,9 +73,11 @@ function stopAudio() { stopCurrent?.(); stopCurrent = null; }
 // ------------------------------------------------------------------ keys (transposition)
 /** Key control: book key, a chosen key, or random. onChange(key) is called with {tonic, mode}. `exclude`: tonics
  * this exercise cannot be written in without triple sharps or flats (enharmonic passages, book.json excludeKeys). */
-function keyControl(bookKey, onChange, exclude = [], hideKey = false) {
+function keyControl(bookKey, onChange, exclude = [], hideKey = false, extra = null) {
   const mode = bookKey.mode;
-  const offered = KEYS[mode].filter((t) => !exclude.includes(t));
+  const usual = KEYS[mode].filter((t) => !exclude.includes(t));
+  // extra: the key the book suggests ("Plus facile en LA♭"), offered here even if it is not one of the usual keys
+  const offered = extra && !usual.includes(extra) ? [...usual, extra] : usual;
   const sel = h("select", { "aria-label": "Key" },
     h("option", { value: "book" }, hideKey ? "Book key" : `Book key (${keyName(bookKey)})`),
     h("option", { value: "random" }, "Random key"),
@@ -85,7 +87,7 @@ function keyControl(bookKey, onChange, exclude = [], hideKey = false) {
   const reroll = h("button", { type: "button", class: "small", title: "Pick another random key" }, "🎲 New key");
   let key;
   const pickRandom = () => {
-    const pool = offered.filter((t) => t !== key?.tonic && t !== bookKey.tonic); // never the book key or a repeat
+    const pool = usual.filter((t) => t !== key?.tonic && t !== bookKey.tonic); // never the book key or a repeat
     return { tonic: pool[Math.floor(Math.random() * pool.length)], mode };
   };
   const apply = (choice, reroll_) => {
@@ -107,6 +109,18 @@ function keyControl(bookKey, onChange, exclude = [], hideKey = false) {
   };
   reroll.onclick = () => apply("random", true);
   return { el: h("span", { class: "key-control" }, sel, " ", reroll), start: () => apply(sel.value, true) };
+}
+
+/** The key a version printed in its own key (Part Four, Series I: the other mode) sounds in once the score moves by
+ * `iv`: its tonic moved, respelled to the usual keys of its mode when needed (D♭ major's minor is C♯ minor). */
+function versionKey(key, iv) {
+  if (!iv) return key;
+  const t = transposePitch({ ...parseTonic(key.tonic), octave: 4 }, iv);
+  const name = t.step + (t.alter > 0 ? "#".repeat(t.alter) : "b".repeat(-t.alter));
+  if (KEYS[key.mode].includes(name) || Math.abs(t.alter) > 2) return { tonic: name, mode: key.mode };
+  const midi = midiOf({ ...t, octave: 4 }) % 12;
+  const same = KEYS[key.mode].find((k) => midiOf({ ...parseTonic(k), octave: 4 }) % 12 === midi);
+  return { tonic: same || name, mode: key.mode };
 }
 
 /** Interval from the book's key to `key`, in the direction that keeps the notes (range [lo, hi]) in register:
@@ -343,6 +357,13 @@ async function exerciseView(book, trail, settings) {
   const st = { xml: null, marked: false, key: bookKey, iv: null, notes: [], n: 1, reveal: 0, cursorMap: [], starts: [], end: null, ms: [], den: null };
   // Part Two (p. 77): the student is told only the denominator, which may differ from the printed one
   const printedTime = ex.time ? parseTime(ex.time) : null;
+  // Part Four, Series I: a version printed in the other mode or meter carries its own key, time and fragment starts
+  const cur = () => ex.variants[+variant.value || 0] || {};
+  const verKey = () => cur().key || bookKey;
+  const verTimeStr = () => cur().time || ex.time;
+  const verTime = () => (verTimeStr() ? parseTime(verTimeStr()) : null);
+  // the student's denominator applies to the first version's meter; a version in another meter plays as printed
+  const verDen = () => (cur().time ? null : st.den);
   const denCtl = settings.denominator && printedTime ? denominatorControl(printedTime, ex.simpleMeter, (d) => { st.den = d; loadKey(st.key); }) : null;
 
   const scoreDiv = h("div", { class: "score" });
@@ -350,6 +371,7 @@ async function exerciseView(book, trail, settings) {
   const osmd = makeOsmd(scoreDiv);
   const keyBadge = h("span", { class: "badge" });
   const variant = h("select", { "aria-label": "Version" });
+  let chosen = bookKey; // the key chosen in the menu (in the book's mode); st.key is the key the version sounds in
   const pattern = h("select", { "aria-label": "Pattern" });
   const chord = h("input", { type: "checkbox", checked: settings.tonicChord });
   const refBox = settings.reference ? h("input", { type: "checkbox", checked: true }) : null;
@@ -499,19 +521,27 @@ async function exerciseView(book, trail, settings) {
 
   async function loadKey(key) {
     loadedFile = scoreFile();
+    chosen = key;
     stopAudio(); status.textContent = "";
     const raw = await getXml(book, scoreFile());
     // the transposition is chosen from the printed (main) score, so every version moves the same way
     const base = scoreFile() === ex.file ? raw : await getXml(book, ex.file);
-    st.key = key; st.iv = transposition(bookKey, key, xmlRange(base, ex.bars), settings.range);
-    let xml = prepareXml(raw, st.iv, key);
-    if (printedTime && st.den && st.den !== printedTime[1]) xml = renotateXml(xml, st.den / printedTime[1]);
+    st.iv = transposition(bookKey, key, xmlRange(base, ex.bars), settings.range);
+    st.key = key;
+    if (cur().key) { // its own key: moved as the first version is, then respelled if need be (its own interval)
+      st.key = versionKey(cur().key, st.iv);
+      st.iv = transposition(cur().key, st.key, xmlRange(raw, ex.bars), settings.range);
+    }
+    let xml = prepareXml(raw, st.iv, st.key);
+    const pt = verTime(), den = verDen();
+    if (pt && den && den !== pt[1]) xml = renotateXml(xml, den / pt[1]);
     st.xml = xml; st.marked = false;
     await osmd.load(xml);
     st.notes = extractNotes(osmd);
     st.ms = measureStarts(osmd);
     const bars = ex.bars ? ex.bars[1] - ex.bars[0] + 1 : osmd.Sheet.SourceMeasures.length;
-    st.starts = ex.fragments ? ex.fragments.map(({ bar, at }) => ({ bar, at }))
+    const frags = cur().fragments || ex.fragments;
+    st.starts = frags ? frags.map(({ bar, at }) => ({ bar, at }))
       : fixedStarts(firstBar, ex.fragmentBars, Math.max(1, Math.round(bars / ex.fragmentBars)));
     st.end = { bar: firstBar + bars, at: 0 };
     st.n = st.starts.length;
@@ -525,9 +555,10 @@ async function exerciseView(book, trail, settings) {
     keyBadge.textContent = tellKey && tellMode ? keyName(st.key) : tellKey ? `key of ${prettyTonic(st.key.tonic)}`
       : tellMode ? `${st.key.mode} mode` : "";
     keyBadge.hidden = !keyBadge.textContent;
-    if (meterBadge && printedTime) {
-      const den = st.den || printedTime[1];
-      meterBadge.textContent = ex.time === "C" && den === 4 ? "C (4/4)" : `${printedTime[0]}/${den}`;
+    const pt = verTime();
+    if (meterBadge && pt) {
+      const den = verDen() || pt[1];
+      meterBadge.textContent = verTimeStr() === "C" && den === 4 ? "C (4/4)" : `${pt[0]}/${den}`;
       meterBadge.hidden = !(helps.meter || shown);
     }
   }
@@ -550,13 +581,14 @@ async function exerciseView(book, trail, settings) {
     const steps = onlyDrill ? drill : [...drill, ...patternSteps(pattern.value, { starts: st.starts, end: st.end, tonicChord: chord.checked,
       reference: refBox?.checked, alone: settings.helps ? helps.alone : 1 })];
     // tempo per beat (Parts Two and Three): the beat of the meter as now written (a dotted value in compound meters)
-    const beatQ = printedTime ? quartersPerBeat(printedTime[0], st.den || printedTime[1], ex.simpleMeter) : 1;
-    const bpm = settings.tempoPerBeat && printedTime ? p.bpm * beatQ : p.bpm;
+    const pt = verTime();
+    const beatQ = pt ? quartersPerBeat(pt[0], verDen() || pt[1], ex.simpleMeter) : 1;
+    const bpm = settings.tempoPerBeat && pt ? p.bpm * beatQ : p.bpm;
     const sched = buildSchedule(st.notes, steps, {
       bpm, pause: p.pause, barQuarters: osmd.Sheet.SourceMeasures[firstBar - 1].Duration.RealValue * 4, measureStarts: st.ms,
       tonicMidi: tonicMidi(st.key.tonic), mode: st.key.mode, variant: chordVariant(), alternatives: true,
       // the clicks fall on the beats as now written (st.ms is in quarters of the score as loaded)
-      beatQuarters: settings.helps && helps.beat && printedTime ? beatQ : null,
+      beatQuarters: settings.helps && helps.beat && pt ? beatQ : null,
     });
     stopCurrent = play(Tone, inst, sched, {
       onEvent: moveCursor,
@@ -577,12 +609,12 @@ async function exerciseView(book, trail, settings) {
   hideBtn.onclick = () => { st.reveal = 0; showAnalysis.checked = false; renderAnalysis(); renderScore(); };
   showAnalysis.onchange = renderAnalysis;
   variant.onchange = async () => {
-    if (scoreFile() !== loadedFile) { stopAudio(); await loadKey(st.key); }
+    if (scoreFile() !== loadedFile) { stopAudio(); await loadKey(chosen); }
     renderAnalysis();
   };
   cleanup.push(stopAudio);
 
-  const keys = settings.transposable ? keyControl(bookKey, loadKey, ex.excludeKeys, settings.hideKey) : null;
+  const keys = settings.transposable ? keyControl(bookKey, loadKey, ex.excludeKeys, settings.hideKey, ex.easier?.split(" ")[0]) : null;
   main.replaceChildren(
     breadcrumb(book, trail, settings.hideMeter),
     h("div", { class: "page-head" }, h("h1", {}, ex.title), keyBadge, meterBadge,
@@ -593,7 +625,8 @@ async function exerciseView(book, trail, settings) {
         h("a", { href: href(book, ex.twin.path) }, ex.twin.title), "."]
       : ["This is the better notation (the * marks the passages changed) of ",
         h("a", { href: href(book, ex.twin.path) }, ex.twin.title), "."]) : null,
-    ex.easier ? h("p", { class: "note" }, `The book notes it is easier in ${ex.easier.replace(/b(?= )/, "♭").replace(/#(?= )/, "♯")}.`) : null,
+    ex.easier ? h("p", { class: "note" }, // hideKey: only the key note, as the book prints it; the mode is for the student to find
+      `The book notes it is easier in ${settings.hideKey ? prettyTonic(ex.easier.split(" ")[0]) : ex.easier.replace(/b(?= )/, "♭").replace(/#(?= )/, "♯")}.`) : null,
     ex.doubt ? h("p", { class: "note" }, "Part of this transcription is uncertain (the scan is hard to read here).") : null,
     h("section", { class: "panel" }, h("h2", {}, "Listen"),
       h("div", { class: "row" },

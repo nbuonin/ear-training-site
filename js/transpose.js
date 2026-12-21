@@ -98,10 +98,19 @@ export function prepareXml(xmlText, iv, key) {
         alter.textContent = p.alter;
       } else if (alter) alter.remove();
     }
-    // printed accidentals belonged to the old key; let the renderer work them out from the new key
-    for (const el of [...doc.querySelectorAll("accidental")]) el.remove();
-    for (const k of doc.querySelectorAll("key")) {
-      k.querySelector("fifths").textContent = fifthsOf(key.tonic, key.mode);
+    // printed accidentals belonged to the old key; let the renderer work them out from the new key. Courtesy signs
+    // (the letter was altered differently in another octave) stay, respelled: the renderer would not add them.
+    const SIGN = { "-2": "flat-flat", "-1": "flat", 0: "natural", 1: "sharp", 2: "double-sharp" };
+    for (const el of [...doc.querySelectorAll("accidental")]) {
+      if (el.getAttribute("cautionary") !== "yes") { el.remove(); continue; }
+      el.textContent = SIGN[+(el.closest("note").querySelector("alter")?.textContent || 0)];
+    }
+    // every signature moves by the same number of fifths: a key change inside the dictation (Part Four) stays one
+    const keys = [...doc.querySelectorAll("key")];
+    const shift = keys.length ? fifthsOf(key.tonic, key.mode) - +keys[0].querySelector("fifths").textContent : 0;
+    for (const k of keys) {
+      const f = k.querySelector("fifths");
+      f.textContent = +f.textContent + shift;
     }
   }
   return new XMLSerializer().serializeToString(doc);

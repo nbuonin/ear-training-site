@@ -1,7 +1,7 @@
 // Service worker. build_site.py replaces the two placeholders below: a version (a hash of every file, so a
 // new build gets a new cache) and the list of files to keep for offline use. MusicXML is cached as it is used,
 // or all at once by the "Save for offline" button (js/offline.js).
-const VERSION = "6f02650d32fc";
+const VERSION = "34c52786f5ae";
 const SHELL = ["./", "audio/salamander/A0.mp3", "audio/salamander/A1.mp3", "audio/salamander/A2.mp3", "audio/salamander/A3.mp3", "audio/salamander/A4.mp3", "audio/salamander/A5.mp3", "audio/salamander/A6.mp3", "audio/salamander/C1.mp3", "audio/salamander/C2.mp3", "audio/salamander/C3.mp3", "audio/salamander/C4.mp3", "audio/salamander/C5.mp3", "audio/salamander/C6.mp3", "audio/salamander/C7.mp3", "audio/salamander/Ds1.mp3", "audio/salamander/Ds2.mp3", "audio/salamander/Ds3.mp3", "audio/salamander/Ds4.mp3", "audio/salamander/Ds5.mp3", "audio/salamander/Ds6.mp3", "audio/salamander/Fs1.mp3", "audio/salamander/Fs2.mp3", "audio/salamander/Fs3.mp3", "audio/salamander/Fs4.mp3", "audio/salamander/Fs5.mp3", "audio/salamander/Fs6.mp3", "audio/salamander/README.md", "books/index.json", "books/lavignac/book.json", "css/site.css", "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-192.png", "icons/maskable-512.png", "index.html", "js/app.js", "js/engine.js", "js/offline.js", "js/renotate.js", "js/subbars.js", "js/transpose.js", "manifest.webmanifest", "vendor/Tone.js", "vendor/opensheetmusicdisplay.min.js"];
 const CACHE = "dictation-" + VERSION;
 
