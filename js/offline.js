@@ -3,14 +3,17 @@ if ("serviceWorker" in navigator) {
   const footer = document.querySelector(".site-footer");
   const bar = document.createElement("p");
   bar.className = "offline-bar meta";
-  footer?.append(bar);
+  const update = document.createElement("p");  // its own line: messages in `bar` must not wipe the offer
+  update.className = "update-bar meta";
+  footer?.append(update, bar);
 
   const reg = await navigator.serviceWorker.register("sw.js").catch(() => null);
   if (reg) {
     const say = (t) => { bar.textContent = t; };
-    const button = (label, fn) => { const b = document.createElement("button"); b.textContent = label; b.onclick = fn; bar.append(" ", b); };
+    const button = (label, fn, to = bar) => { const b = document.createElement("button"); b.textContent = label; b.onclick = fn; to.append(" ", b); };
 
-    const offerUpdate = (w) => { say("A new version is ready. "); button("Update", () => { w.postMessage({ type: "skip-waiting" }); }); };
+    // sw.js takes over by itself; the offer is for a new version that is still waiting
+    const offerUpdate = (w) => { update.textContent = "A new version is ready. "; button("Update", () => { w.postMessage({ type: "skip-waiting" }); }, update); };
     if (reg.waiting && navigator.serviceWorker.controller) offerUpdate(reg.waiting);
     reg.addEventListener("updatefound", () => {
       const w = reg.installing;

@@ -1,12 +1,33 @@
 // Service worker. build_site.py replaces the two placeholders below: a version (a hash of every file, so a
 // new build gets a new cache) and the list of files to keep for offline use. MusicXML is cached as it is used,
 // or all at once by the "Save for offline" button (js/offline.js).
-const VERSION = "a9e71c8cd378";
+const VERSION = "4ec7ec0f79c2";
 const SHELL = ["./", "audio/salamander/A0.mp3", "audio/salamander/A1.mp3", "audio/salamander/A2.mp3", "audio/salamander/A3.mp3", "audio/salamander/A4.mp3", "audio/salamander/A5.mp3", "audio/salamander/A6.mp3", "audio/salamander/C1.mp3", "audio/salamander/C2.mp3", "audio/salamander/C3.mp3", "audio/salamander/C4.mp3", "audio/salamander/C5.mp3", "audio/salamander/C6.mp3", "audio/salamander/C7.mp3", "audio/salamander/Ds1.mp3", "audio/salamander/Ds2.mp3", "audio/salamander/Ds3.mp3", "audio/salamander/Ds4.mp3", "audio/salamander/Ds5.mp3", "audio/salamander/Ds6.mp3", "audio/salamander/Fs1.mp3", "audio/salamander/Fs2.mp3", "audio/salamander/Fs3.mp3", "audio/salamander/Fs4.mp3", "audio/salamander/Fs5.mp3", "audio/salamander/Fs6.mp3", "audio/salamander/README.md", "books/index.json", "books/lavignac/book.json", "css/site.css", "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-192.png", "icons/maskable-512.png", "index.html", "js/app.js", "js/engine.js", "js/offline.js", "js/renotate.js", "js/subbars.js", "js/transpose.js", "manifest.webmanifest", "vendor/Tone.js", "vendor/opensheetmusicdisplay.min.js"];
 const CACHE = "dictation-" + VERSION;
 
+/** Music saved under the previous version stays saved: checked again online, else the old copy. */
+async function keepMusic(cache) {
+  for (const k of await caches.keys()) {
+    if (!k.startsWith("dictation-") || k === CACHE) continue;
+    const old = await caches.open(k);
+    const music = (await old.keys()).filter((r) => r.url.endsWith(".musicxml"));
+    const next = async () => {
+      for (let r; (r = music.pop());) {
+        const res = await fetch(r.url, { cache: "no-cache" }).catch(() => null);
+        if (res?.ok) await cache.put(r.url, res);
+        else if (res?.status !== 404) await cache.put(r.url, await old.match(r));
+      }
+    };
+    await Promise.all(Array.from({ length: 8 }, next));
+  }
+}
+
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)));  // no skipWaiting: the page offers the update
+  // "reload": past the browser's HTTP cache (GitHub Pages: 10 min), or a new version could keep an old file for good.
+  // skipWaiting: take over at once, or browsers go on showing the old version (js/offline.js then reloads the page).
+  e.waitUntil(caches.open(CACHE)
+    .then(async (c) => { await c.addAll(SHELL.map((u) => new Request(u, { cache: "reload" }))); await keepMusic(c); })
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (e) => {
