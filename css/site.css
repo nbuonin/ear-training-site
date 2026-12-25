@@ -29,6 +29,7 @@ h2 { font-size: 1.2rem; margin: 1.2rem 0 .5rem; }
 .children li { text-align: left; justify-self: start; }
 .children li a { display: inline-block; padding: .35rem .2rem; }
 .children li.container, .children li.text { grid-column: 1 / -1; }
+.children li.container { margin: 0; padding: 0; }
 .progress { font: .75rem system-ui, sans-serif; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 0 .45rem; }
 .progress.complete { color: var(--ok); border-color: var(--ok); }
 .check { color: var(--ok); font-weight: 700; }
