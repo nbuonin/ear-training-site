@@ -136,10 +136,13 @@ const helps = { key: false, mode: false, meter: false, alone: 1, beat: false };
 
 // ------------------------------------------------------------------ score
 function makeOsmd(div) {
-  return withSubBars(new opensheetmusicdisplay.OpenSheetMusicDisplay(div, {
+  const osmd = new opensheetmusicdisplay.OpenSheetMusicDisplay(div, {
     autoResize: true, backend: "svg", drawingParameters: "compact", drawTitle: false, drawSubtitle: false, drawComposer: false, drawCredits: false,
     drawPartNames: false, drawMeasureNumbers: false, followCursor: false,
-  }));
+  });
+  // every tuplet shows its number: by default only the first two alike in a row do
+  osmd.EngravingRules.TupletNumberLimitConsecutiveRepetitions = false;
+  return withSubBars(osmd);
 }
 
 function playbackSettings(s) {
